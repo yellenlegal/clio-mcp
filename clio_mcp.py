@@ -375,8 +375,14 @@ def create_expense_entry(
         quantity: Number of units (default 1)
         vendor_id: Clio contact ID of the vendor (use search_contacts; required for Xero sync)
         expense_category_id: Clio expense category ID (see list_expense_categories)
-        entry_type: "HardCostEntry" (default, syncs to Xero) or "ExpenseEntry" (soft cost, does not sync)
+        entry_type: "HardCostEntry" (default, syncs to Xero) or "SoftCostEntry"
+            (soft cost, e.g. mileage; does not sync). "ExpenseEntry" is a different
+            legacy Clio type, not a soft cost, so it is mapped to "SoftCostEntry".
     """
+    if entry_type == "ExpenseEntry":
+        entry_type = "SoftCostEntry"
+    if entry_type not in ("HardCostEntry", "SoftCostEntry"):
+        raise ValueError('entry_type must be "HardCostEntry" or "SoftCostEntry"')
     data = {
         "type": entry_type,
         "date": date,
