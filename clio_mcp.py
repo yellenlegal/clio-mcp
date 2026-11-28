@@ -249,28 +249,48 @@ def list_time_entries(
     date_from: str | None = None,
     date_to: str | None = None,
     limit: int = 50,
+    newest_first: bool = True,
 ) -> str:
     """List time entries from Clio, optionally filtered by matter, user, or date range.
+
+    Results are sorted newest-first by default. Clio pages at 200; this tool
+    follows pagination up to `limit`, so large matters can be fully listed.
 
     Args:
         matter_id: Filter to entries for this matter ID
         user_id: Filter to entries by this user ID
-        date_from: Start date filter (YYYY-MM-DD)
-        date_to: End date filter (YYYY-MM-DD)
-        limit: Max entries to return (default 50)
+        date_from: Start date filter, inclusive (YYYY-MM-DD)
+        date_to: End date filter, inclusive (YYYY-MM-DD)
+        limit: Max entries to return (default 50; may exceed 200)
+        newest_first: Sort by date descending (default True); False for oldest-first
     """
-    params = f"fields={_ACTIVITY_FIELDS}&limit={limit}&type=TimeEntry"
+    page_size = min(limit, 200)
+    order = "date(desc)" if newest_first else "date(asc)"
+    params = f"fields={_ACTIVITY_FIELDS}&limit={page_size}&type=TimeEntry&order={order}"
     if matter_id:
         params += f"&matter_id={matter_id}"
     if user_id:
         params += f"&user_id={user_id}"
+    # Clio's Activities API filters on start_date/end_date; it silently
+    # ignores date_from/date_to, which previously made date filters no-ops.
     if date_from:
-        params += f"&date_from={date_from}"
+        params += f"&start_date={date_from}"
     if date_to:
-        params += f"&date_to={date_to}"
+        params += f"&end_date={date_to}"
 
-    result = _api("GET", f"/activities.json?{params}")
-    return json.dumps(result, indent=2)
+    entries: list = []
+    path = f"/activities.json?{params}"
+    while path and len(entries) < limit:
+        result = _api("GET", path)
+        entries.extend(result.get("data", []))
+        next_url = result.get("meta", {}).get("paging", {}).get("next")
+        path = next_url[len(API_URL):] if next_url and next_url.startswith(API_URL) else None
+
+    entries = entries[:limit]
+    return json.dumps(
+        {"data": entries, "meta": {"returned": len(entries), "more_available": bool(path)}},
+        indent=2,
+    )
 
 
 @mcp.tool()
