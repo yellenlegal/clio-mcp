@@ -338,8 +338,14 @@ def create_expense_entry(
     total: float,
     note: str = "",
     quantity: int = 1,
+    vendor_id: int | None = None,
+    expense_category_id: int | None = None,
+    entry_type: str = "HardCostEntry",
 ) -> str:
     """Create a hard cost / expense entry in Clio.
+
+    Only HardCostEntry records with a vendor sync to Xero as bills, so pass
+    vendor_id for any client cost that should reach Xero.
 
     Args:
         date: Date of the expense (YYYY-MM-DD)
@@ -347,22 +353,35 @@ def create_expense_entry(
         total: Dollar amount of the expense
         note: Description of the expense
         quantity: Number of units (default 1)
+        vendor_id: Clio contact ID of the vendor (use search_contacts; required for Xero sync)
+        expense_category_id: Clio expense category ID (see list_expense_categories)
+        entry_type: "HardCostEntry" (default, syncs to Xero) or "ExpenseEntry" (soft cost, does not sync)
     """
-    body = {
-        "data": {
-            "type": "ExpenseEntry",
-            "date": date,
-            "quantity": quantity,
-            "price": total / quantity,
-            "matter": {"id": matter_id},
-            "note": note,
-        }
+    data = {
+        "type": entry_type,
+        "date": date,
+        "quantity": quantity,
+        "price": total / quantity,
+        "matter": {"id": matter_id},
+        "note": note,
     }
+    if vendor_id:
+        data["vendor"] = {"id": vendor_id}
+    if expense_category_id:
+        data["expense_category"] = {"id": expense_category_id}
     result = _api(
         "POST",
-        "/activities.json?fields=id,type,date,quantity,price,total,note,matter{id,display_number,description}",
-        json=body,
+        "/activities.json?fields=id,type,date,quantity,price,total,note,"
+        "matter{id,display_number,description},vendor{id,name},expense_category{id,name}",
+        json={"data": data},
     )
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+def list_expense_categories() -> str:
+    """List Clio expense categories (IDs for create_expense_entry)."""
+    result = _api("GET", "/expense_categories.json?limit=200&fields=id,name")
     return json.dumps(result, indent=2)
 
 
